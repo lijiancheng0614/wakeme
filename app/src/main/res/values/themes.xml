@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+        窗口底色给奶油色，不留白闪。
+        面板和沉浸空间各自铺满，所以这个底色只在切换的一瞬间露一下脸。
+    -->
+    <style name="Theme.SpatialApp" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/paper</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+
+    <!--
+        启动页：一块奶油色，中间一个小方块带问号。
+        用系统 SplashScreen（API 31+）而不是自己糊一个 Activity，
+        这样冷启动那一帧就是品牌的，不会先闪一下系统默认。
+    -->
+    <style name="Theme.Splash" parent="Theme.SpatialApp">
+        <item name="android:windowSplashScreenBackground">@color/paper</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/paper</item>
+    </style>
+</resources>

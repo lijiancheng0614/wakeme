@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- 空间网格是用户环境数据，必须申请这个运行时权限，拿到授权后才能读到 -->
+    <uses-permission android:name="com.picovr.permission.SPATIAL_DATA" />
+    <!-- 唤醒靠说话，麦克风是核心 -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <application
+        android:name=".SpatialApplication"
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.SpatialApp"
+        tools:targetApi="35">
+
+        <!-- 唯一入口：问清楚有没有空间能力，再决定走正门还是侧门 -->
+        <activity
+            android:name=".EntryActivity"
+            android:exported="true"
+            android:screenOrientation="landscape"
+            android:theme="@style/Theme.Splash">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- 侧门：没有空间服务的设备（普通安卓设备 / Mac 上的模拟器）走这里 -->
+        <activity
+            android:name=".FallbackActivity"
+            android:exported="true"
+            android:screenOrientation="landscape"
+            android:theme="@style/Theme.SpatialApp">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="wakeme" android:host="fallback" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".LaunchActivity"
+            android:exported="false"
+            android:theme="@style/Theme.SpatialApp">
+            <!-- 主面板 -->
+            <meta-data
+                android:name="pico.spatial.windowcontainer.id"
+                android:value="Default" />
+            <!-- 1 = Planar 平面容器 -->
+            <meta-data
+                android:name="pico.spatial.windowcontainer.style"
+                android:value="1" />
+            <meta-data
+                android:name="pico.spatial.windowcontainer.defaultsize"
+                android:value="1280x800" />
+            <meta-data
+                android:name="pico.spatial.windowcontainer.resizetype"
+                android:value="2" />
+            <!-- 2 = Fixed，面板不会随距离缩放 -->
+            <meta-data
+                android:name="pico.spatial.windowcontainer.worldscaletype"
+                android:value="2" />
+            <meta-data
+                android:name="pico.spatial.windowcontainer.materialbackground"
+                android:value="1" />
+        </activity>
+    </application>
+
+</manifest>

@@ -1,0 +1,141 @@
+package com.wakeme.app
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.wakeme.game.Phase
+import com.wakeme.game.RollCall
+import com.wakeme.game.RollTarget
+import com.wakeme.render.DemoRoom
+import com.wakeme.render.ItemPhase
+import com.wakeme.render.ItemState
+import com.wakeme.render.SceneItem
+import com.wakeme.sem.SemObject
+import com.wakeme.vocab.Vocabulary
+
+/**
+ * 全局状态。
+ *
+ * 一个房间、一场唤醒、一句话。就这么点东西，所以全是 var + mutableStateOf，
+ * 不引入 ViewModel —— 这个体量再用架构就只是给自己加噪音。
+ */
+object Game {
+
+    /** 房间里的东西。识别成功就是真网格，识别不到就是演示房间 */
+    var items by mutableStateOf(DemoRoom.items())
+        private set
+
+    var roll by mutableStateOf(build())
+        private set
+
+    /** 底部那行提示："不是他。再听听自己的声音。" */
+    var note by mutableStateOf("先叫离你最近的那个。")
+        internal set
+
+    /** 上一次听到的原话，显示出来让人知道自己被听成了什么 */
+    var heard by mutableStateOf("")
+        private set
+
+    /** 场景从哪来的：真网格 / 演示房间 */
+    var source by mutableStateOf("演示房间（还没扫过你家）")
+        private set
+
+    var scanning by mutableStateOf(false)
+
+    /** 上一次扫描的体检报告，扫完就在面板上摊开给人看 */
+    var report by mutableStateOf<ScanReport?>(null)
+
+    /** 时间轴，秒。渲染和逻辑共用同一条，动画才不会各走各的 */
+    var now by mutableStateOf(0f)
+        private set
+
+    /** 版本号，变了就重画一帧 */
+    var version by mutableStateOf(0)
+
+    init {
+        // 一进来就先点最近的那个：不让人面对一屋子问号不知道该干嘛
+        roll.askNearest(com.wakeme.sem.V3(1f, 1.6f, 1.9f), 0f)
+    }
+
+    private fun build(): RollCall {
+        val targets = items.mapNotNull { it ->
+            val w = Vocabulary.of(it.label) ?: return@mapNotNull null
+            RollTarget(it.toSemObject(), w)
+        }
+        return RollCall(targets)
+    }
+
+    fun replaceRoom(newItems: List<SceneItem>, from: String) {
+        if (newItems.isEmpty()) return
+        items = newItems
+        roll = build()
+        source = from
+        note = "认出 ${newItems.size} 样东西。开始叫他们的名字吧。"
+        version++
+    }
+
+    fun tick(t: Float) {
+        now = t
+        roll.tick(t)
+        version++
+    }
+
+    fun say(text: String) {
+        heard = text
+        val out = roll.say(text, now)
+        note = out.note
+        version++
+    }
+
+    fun askNearest(fromX: Float, fromY: Float, fromZ: Float) {
+        val s = roll.askNearest(com.wakeme.sem.V3(fromX, fromY, fromZ), now)
+        if (s != null) note = "在等你说出他的名字。"
+        version++
+    }
+
+    fun ask(id: Int) {
+        roll.ask(id, now)
+        version++
+    }
+
+    fun skip() {
+        roll.skip(now)
+        note = "换一个。"
+        version++
+    }
+
+    fun restart() {
+        roll = build()
+        note = "重新开始。"
+        heard = ""
+        version++
+    }
+
+    /** 给渲染器用的状态表 */
+    fun renderStates(): Map<Int, ItemState> = roll.all.associate { s ->
+        s.obj.id to ItemState(
+            phase = when (s.phase) {
+                Phase.DORMANT -> ItemPhase.DORMANT
+                Phase.ASKED -> ItemPhase.ASKED
+                Phase.AWAKE -> ItemPhase.AWAKE
+            },
+            awakeFor = if (s.phase == Phase.AWAKE) (now - s.wokeAt).coerceAtLeast(0f) else 0f,
+            phaseSeed = s.obj.id * 0.7f,
+        )
+    }
+}
+
+/**
+ * 场景物体 → 语义物体。
+ * 分割器只认"一坨三角面"，演示房间没有三角面，就拿包围盒造一个等效的。
+ */
+fun SceneItem.toSemObject(): SemObject = SemObject(
+    id = id,
+    label = label,
+    center = center,
+    size = size,
+    triangles = 12,
+    area = (size.x * size.y + size.y * size.z + size.x * size.z) * 2f,
+    minY = minY,
+    maxY = maxY,
+)

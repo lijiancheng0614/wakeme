@@ -1,0 +1,18 @@
+# Gradle / 构建产物
+build/
+.gradle/
+.kotlin/
+local.properties
+
+# 预览中间产物（底图与锚点），最终成图 core/preview/final-*.png 要留
+core/preview/shot*-*.png
+core/preview/*-anchors.json
+
+# IDE
+.idea/
+*.iml
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc

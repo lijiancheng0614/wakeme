@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 和 Chrome.BG 是同一个奶油色，改一个要改另一个 -->
+    <color name="paper">#FFF3EADB</color>
+</resources>
