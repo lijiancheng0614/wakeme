@@ -16,3 +16,6 @@ core/preview/*-anchors.json
 # Python
 __pycache__/
 *.pyc
+
+# 高分辨率出图底图（可用 PREVIEW_W/H 重新渲染）
+core/preview-wide/

@@ -132,7 +132,7 @@ JAVA_HOME=~/tools/jdk17 ~/tools/gradle-8.10.2/bin/gradle :core:test --no-daemon
 薄荷那道波浪边和问号的琥珀光，就是屋里所有东西的两种颜色来源——场景里的每件家具都照这个来：
 身体是奶油质感、圆到没有一条直线、边缘微微亮，最重要的那一处（被叫到的东西）用琥珀光点出来。
 
-原始主体图存在 `docs/icon-source.png`（768px），合成结果见 `docs/icon-preview.png`。
+原始主体图存在 `docs/icon-source.png`（1536px 透明底），上架用的 1024×1024 版本见 `docs/vibelab/icon-1024.png`。
 
 自适应图标三层分开做（`tools/gen_icon.py`）：
 
@@ -198,13 +198,21 @@ tools/
 
 ```bash
 export JAVA_HOME=~/tools/jdk17
-~/tools/gradle-8.10.2/bin/gradle :app:assembleDebug      # → app/build/outputs/apk/debug/
-~/tools/gradle-8.10.2/bin/gradle :core:preview           # → core/preview/*.png
-python3 tools/overlay.py                                  # 叠文字层 → final-*.png
+.\/gradlew :app:assembleDebug      # → app/build/outputs/apk/debug/
+.\/gradlew :app:assembleRelease    # → app/build/outputs/apk/release/app-release-unsigned.apk
+.\/gradlew :core:test              # 25 个单测
+python3 tools/overlay.py           # 叠文字层 → core/preview/final-*.png
 ```
 
 `:core:preview` 只画三维底图（`shot*-*.png` + 锚点 json），文字是 `overlay.py` 叠上去的，
 所以**改完画面必须跑这两步**，`final-*.png` 才是新的。底图和锚点属于中间产物，已在 `.gitignore` 里。
+
+要出 16:9 的上架物料，用环境变量把预览改宽（FOV 按焦距换算，等于竖向裁掉一块）：
+
+```bash
+PREVIEW_OUT=preview-wide PREVIEW_W=2560 PREVIEW_H=1440 PREVIEW_FOV=48.5 ./gradlew :core:preview
+python3 tools/vibelab.py    # → docs/vibelab/{poster,screen-1..3,icon-1024}.png
+```
 
 ---
 

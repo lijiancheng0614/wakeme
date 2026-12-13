@@ -22,18 +22,18 @@ import java.io.File
  * 因为 KVM 上没字体引擎，而文字排版用 PIL 顺手得多。
  */
 fun main() {
-    val out = File("preview")
+    val out = File(System.getenv("PREVIEW_OUT") ?: "preview")
     out.mkdirs()
 
     val items = DemoRoom.items()
-    val w = 1240
-    val h = 930
+    val w = System.getenv("PREVIEW_W")?.toIntOrNull() ?: 1240
+    val h = System.getenv("PREVIEW_H")?.toIntOrNull() ?: 930
 
     // 站在门口往里看：稍微俯一点，能同时看到地面和墙上的东西
     val cam = Camera(
         pos = V3(0.95f, 2.22f, 2.56f),
         target = V3(-0.62f, 0.52f, -1.35f),
-        fovYDeg = 61f,
+        fovYDeg = System.getenv("PREVIEW_FOV")?.toFloatOrNull() ?: 61f,
         width = w, height = h,
     )
 
