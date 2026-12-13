@@ -8,6 +8,7 @@
 | 报名提交凭证 | `PICO-44CF59F340` |
 | 提交截止 | 2026-12-19 09:00 |
 | Vibe Lab 作品 | 请唤醒我（app_id `7718594493657694251`，version `V1.0.0`，已提交审核 2026-12-13 23:23） |
+| 待办 | 审核期间版本被锁（平台返回 `draft does not belong to the version update workflow`），联系邮箱暂为 GitHub noreply；审核结束后改回个人邮箱 |
 | 提交仓库 Commit | `6963d2d4e913a1d10da88c436e2740777902eee8` |
 | 包名 | `com.wakeme.app` |
 
