@@ -16,9 +16,16 @@
         android:theme="@style/Theme.SpatialApp"
         tools:targetApi="35">
 
-        <!-- 唯一入口：问清楚有没有空间能力，再决定走正门还是侧门 -->
+        <!--
+            空间主面板，同时也是桌面入口（MAIN/LAUNCHER）。
+
+            这一层是被 SDK 逼出来的：Spatial SDK 在 Application 初始化时，
+            按桌面入口 Activity 读取窗口容器元数据。入口 Activity 和空间主面板
+            必须是同一个类 —— 当初把它们拆成两个类，导致 SDK 注册不上 Default
+            容器，真机一开窗口就抛 "WindowContainer(Default) not registered"。
+        -->
         <activity
-            android:name=".EntryActivity"
+            android:name=".LaunchActivity"
             android:exported="true"
             android:screenOrientation="landscape"
             android:theme="@style/Theme.Splash">
@@ -26,26 +33,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
 
-        <!-- 侧门：没有空间服务的设备（普通安卓设备 / Mac 上的模拟器）走这里 -->
-        <activity
-            android:name=".FallbackActivity"
-            android:exported="true"
-            android:screenOrientation="landscape"
-            android:theme="@style/Theme.SpatialApp">
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="wakeme" android:host="fallback" />
-            </intent-filter>
-        </activity>
-
-        <activity
-            android:name=".LaunchActivity"
-            android:exported="false"
-            android:theme="@style/Theme.SpatialApp">
             <!-- 主面板 -->
             <meta-data
                 android:name="pico.spatial.windowcontainer.id"
@@ -68,6 +56,13 @@
                 android:name="pico.spatial.windowcontainer.materialbackground"
                 android:value="1" />
         </activity>
+
+        <!-- 侧门：没有空间服务的设备（普通安卓设备 / Mac 上的模拟器）由正门转过来 -->
+        <activity
+            android:name=".FallbackActivity"
+            android:exported="false"
+            android:screenOrientation="landscape"
+            android:theme="@style/Theme.SpatialApp" />
     </application>
 
 </manifest>

@@ -44,7 +44,7 @@ object SpatialGuard {
     /** 600ms 后由系统拉起一个新的进程；那时 flag 已经落盘，进门就是侧门 */
     private fun relaunch(app: Application) {
         runCatching {
-            val intent = Intent(app, EntryActivity::class.java)
+            val intent = Intent(app, LaunchActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
             val pending = PendingIntent.getActivity(
                 app, REQ, intent,

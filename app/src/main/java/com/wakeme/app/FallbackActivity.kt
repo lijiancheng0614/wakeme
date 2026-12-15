@@ -46,7 +46,7 @@ import com.wakeme.vocab.Vocabulary
 class FallbackActivity : Activity() {
 
     companion object {
-        /** 进门的原因（"模拟器里拿不到空间容器"之类），由 EntryActivity 带进来 */
+        /** 进门的原因（"模拟器里拿不到空间容器"之类），由正门 Activity 带进来 */
         const val EXTRA_REASON = "reason"
     }
 

@@ -170,10 +170,9 @@ core/                     纯 Kotlin，不依赖 Android，能在 JVM 上单测
   test/FlowTest           端到端：假的扫描房间跑完一整局
 
 app/
-  EntryActivity           唯一入口，决定走正门还是侧门
+  LaunchActivity          正门兼桌面入口：先探能力，不行转侧门；进来就申请 SPATIAL_DATA 权限
   SpatialRuntime          这台机器有没有 PICO 空间服务
   SpatialApplication      进程入口（不再无条件 launch）
-  LaunchActivity          正门：一进来就申请 SPATIAL_DATA 权限
   FallbackActivity        侧门：纯 View 绘制 + 打字/系统语音，普通安卓与模拟器可跑
   Main                    正门两个容器：面板 + 沉浸空间
   Game                    全局状态（房间、这场唤醒、时间轴）
@@ -227,7 +226,7 @@ python3 tools/vibelab.py    # → docs/vibelab/{poster,screen-1..3,icon-1024}.pn
 ## 在普通安卓设备 / 模拟器上跑（侧门）
 
 正门要 PICO 空间服务（语义网格、Full Space、窗口容器）。没有这些的机器（比如 Mac 上的安卓模拟器）
-会由 `EntryActivity` 自动切到侧门 `FallbackActivity`：同一套 core，固定演示房间，用键盘或系统语音说话。
+会由 `LaunchActivity` 自动切到侧门 `FallbackActivity`：同一套 core，固定演示房间，用键盘或系统语音说话。
 
 ### 三道探测，都过了才走正门
 
@@ -250,10 +249,8 @@ python3 tools/vibelab.py    # → docs/vibelab/{poster,screen-1..3,icon-1024}.pn
 ### 调试开关
 
 ```bash
-adb shell am start -n com.wakeme.app/.EntryActivity --ez force_spatial true   # 强行试正门
-adb shell am start -a android.intent.action.VIEW -d "wakeme://spatial"        # 同上
-adb shell am start -a android.intent.action.VIEW -d "wakeme://reset"          # 忘掉"崩过"的记录
-adb shell am start -a android.intent.action.VIEW -d "wakeme://fallback"       # 直接进侧门
+adb shell am start -n com.wakeme.app/.LaunchActivity --ez force_spatial true   # 强行试正门
+adb shell am start -n com.wakeme.app/.LaunchActivity -d "wakeme://reset"        # 忘掉"崩过"的记录
 ```
 
 ### 侧门不是残骸版
