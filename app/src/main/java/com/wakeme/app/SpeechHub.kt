@@ -62,14 +62,60 @@ object SpeechHub {
             onFinal = {
                 listening = false
                 a.stop()
+                fails = 0
                 Game.say(it)
+                next()
             },
             onError = { msg ->
                 listening = false
                 a.stop()
-                if (msg.isNotEmpty()) error = msg
+                if (msg.isNotEmpty()) {
+                    error = msg
+                    fails++
+                }
+                if (fails >= 3) {
+                    autoListening = false
+                    if (error.isEmpty()) error = "连着三次没听清，自动收音先停了，点一下「开麦说」重来"
+                } else {
+                    next()
+                }
             },
         )
+    }
+
+    /** 自动收音：说完一句就接着听下一句。这就是这个作品的主循环——喊名字，不用点按钮 */
+    var autoListening by mutableStateOf(false)
+        private set
+
+    private var listenJob: Job? = null
+    private var fails = 0
+
+    fun startAutoListen() {
+        if (autoListening) return
+        autoListening = true
+        fails = 0
+        if (!listening) listenOnce()
+    }
+
+    fun stopAutoListen() {
+        autoListening = false
+        listenJob?.cancel()
+        listenJob = null
+        stop()
+    }
+
+    fun toggleAutoListen() {
+        if (autoListening) stopAutoListen() else startAutoListen()
+    }
+
+    /** 一句结束到下一句之间留一点空，否则系统识别器会被连着创建销毁、直接报错 */
+    private fun next() {
+        if (!autoListening) return
+        listenJob?.cancel()
+        listenJob = appScope.launch {
+            delay(700)
+            if (autoListening && !listening) listenOnce()
+        }
     }
 
     fun stop() {
@@ -116,6 +162,12 @@ object SpeechHub {
     fun scanRoom() = startScan(attempts = 1)
 
     /**
+     * 扫到房间之后要不要自动开麦。
+     * 面板里那扇"窗"是给人看进度的，不该突然开始录；房间那一层才是要说话的地方。
+     */
+    var autoScanShouldListen = true
+
+    /**
      * 进「房间」Stage（Full Space）之后自动调用。
      * 系统是"边看边建图"的：刚切到 Full Space 那几秒锚点/语义经常还是空的，
      * 所以每 2 秒重试，最多 60 秒；认出来就停。
@@ -133,9 +185,13 @@ object SpeechHub {
                     scanAttempt = i
                     val (r, report) = RoomScan.scan(c)
                     Game.report = report
+                    // 房间边界跟着这次扫描走：第一视角要照着它画墙和地板
+                    if (report.room != null) Game.roomBox = report.room
                     val items = r.getOrNull().orEmpty()
                     if (items.isNotEmpty()) {
                         Game.replaceRoom(items, "你家的房间（语义网格 ${items.size} 件）")
+                        // 从"离你最近的那件"开始：你人在屋里，最近的就是抬头能看见的
+                        Head.eye()?.let { Game.askNearest(it.pos.x, it.pos.y, it.pos.z) }
                         ok = true
                         break
                     }
@@ -147,6 +203,9 @@ object SpeechHub {
                 scanAttempt = 0
                 Game.scanning = false
                 if (!ok) Game.markDemo("演示房间（没扫到你家）")
+                // 认出来就自动开麦：这个作品的全部玩法就是"喊它的名字"，
+                // 还要玩家先找按钮，等于把门锁了再把钥匙放在门里
+                if (ok && autoScanShouldListen) startAutoListen()
             }
         }
     }

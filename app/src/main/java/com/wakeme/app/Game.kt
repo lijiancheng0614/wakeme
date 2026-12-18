@@ -51,6 +51,15 @@ object Game {
     /** 上一次扫描的体检报告，扫完就在面板上摊开给人看 */
     var report by mutableStateOf<ScanReport?>(null)
 
+    /**
+     * 真实房间的边界，来自这次扫描的网格顶点。
+     *
+     * 房间那一层（Full Space 第一视角）照着它画墙和地板——没有它，
+     * 人站在自己家里看到的还是演示房间那个 6.2×5.2 米的壳，识别出来的东西
+     * 就会飘在墙外或者嵌进墙里。
+     */
+    var roomBox by mutableStateOf<com.wakeme.render.RoomBox?>(null)
+
     /** 时间轴，秒。渲染和逻辑共用同一条，动画才不会各走各的 */
     var now by mutableStateOf(0f)
         private set

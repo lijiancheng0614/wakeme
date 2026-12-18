@@ -34,6 +34,10 @@ object Scene3D {
     private const val W = 760
     private const val H = 570
 
+    /** 房间那一层分辨率更高：它是全屏的，760 宽拉满会糊成一片 */
+    private const val ROOM_W = 1280
+    private const val ROOM_H = 800
+
     private val cam = Camera(
         pos = V3(0.95f, 2.22f, 2.56f),
         target = V3(-0.62f, 0.52f, -1.35f),
@@ -41,11 +45,37 @@ object Scene3D {
         width = W, height = H,
     )
 
-    fun render(now: Float): RenderResult {
-        val frame = Frame(W, H)
-        drawScene(frame, cam, Game.items, Game.renderStates(), now)
+    fun render(now: Float): RenderResult = render(now, eye = null)
 
-        val bmp = Bitmap.createBitmap(frame.px, W, H, Bitmap.Config.ARGB_8888)
+    /**
+     * 画一帧。
+     *
+     * @param eye 传了就用头显当下的位姿当相机（第一视角，人在屋里）；
+     *            不传就用下面那个固定机位（面板里那扇"开在墙上的窗"）。
+     *
+     * 两种画面用同一套 core：材质、圆角、雾、光都是同一份代码，
+     * 第一视角只是换了个相机，所以东西的样子不会因为换视角而变。
+     */
+    fun render(now: Float, eye: Eye?): RenderResult {
+        // 房间是全屏的，而且头显的视野比面板那块小窗宽得多：
+        // 用 16:10 的画幅 + 大 FOV，画面撑满之后比例才不会把人家的门拉成一扇窗
+        val w = if (eye != null) ROOM_W else W
+        val h = if (eye != null) ROOM_H else H
+        val frame = Frame(w, h)
+        val cam = if (eye != null) {
+            Camera(
+                pos = eye.pos,
+                target = eye.pos + eye.fwd,
+                fovYDeg = 88f,
+                width = w, height = h,
+            )
+        } else {
+            cam
+        }
+        // 真实房间只在第一视角里用：面板那扇"窗"里还是演示房间，因为它本来就不是你的屋子
+        drawScene(frame, cam, Game.items, Game.renderStates(), now, room = if (eye != null) Game.roomBox else null)
+
+        val bmp = Bitmap.createBitmap(frame.px, w, h, Bitmap.Config.ARGB_8888)
 
         // 标签位置：把物体的挂点投到屏幕上，文字交给 Compose 画（清晰、可选中、能跟着动）
         val labels = Game.roll.all.mapNotNull { s ->

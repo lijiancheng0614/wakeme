@@ -136,10 +136,52 @@ object DemoRoom {
 }
 
 /**
+ * 真实房间的外壳。
+ *
+ * 演示房间是手写的 6.2×5.2 米，可真到了用户家里，那间屋多大、地面在多高、
+ * 天花板在哪，只有网格知道。把扫描到的顶点拢成这个盒子，
+ * 画出来的墙和地板才对得上他站的地方——否则东西会被塞进一个别人家的尺寸里，
+ * 人站在屋里看着就像"根本没扫我的房间"。
+ */
+data class RoomBox(
+    val minX: Float, val maxX: Float,
+    val minY: Float, val maxY: Float,
+    val minZ: Float, val maxZ: Float,
+) {
+    val w: Float get() = maxX - minX
+    val d: Float get() = maxZ - minZ
+    val h: Float get() = maxY - minY
+
+    /** 尺寸像不像一个能住人的房间：太小是桌面/角落，太大是把走廊和隔壁都圈进来了 */
+    val plausible: Boolean
+        get() = w in 1.2f..14f && d in 1.2f..14f && h in 1.6f..4.5f
+
+    companion object {
+        fun of(points: List<V3>): RoomBox? {
+            if (points.size < 8) return null
+            var minX = Float.MAX_VALUE; var maxX = -Float.MAX_VALUE
+            var minY = Float.MAX_VALUE; var maxY = -Float.MAX_VALUE
+            var minZ = Float.MAX_VALUE; var maxZ = -Float.MAX_VALUE
+            for (p in points) {
+                if (p.x < minX) minX = p.x
+                if (p.x > maxX) maxX = p.x
+                if (p.y < minY) minY = p.y
+                if (p.y > maxY) maxY = p.y
+                if (p.z < minZ) minZ = p.z
+                if (p.z > maxZ) maxZ = p.z
+            }
+            return RoomBox(minX, maxX, minY, maxY, minZ, maxZ)
+        }
+    }
+}
+
+/**
  * 把一屋子东西画出来。
  *
  * 顺序是刻意的：天花板 → 后墙 → 地面 → 影子 → 物体（远的先画）。
  * 这样不用深度排序也不会穿帮，因为我们本来就有 z-buffer，顺序只是省事。
+ *
+ * @param room 真实房间的边界。传了就按你家的尺寸画墙和地板，不再用演示房间那套常量。
  */
 fun drawScene(
     frame: Frame,
@@ -150,35 +192,60 @@ fun drawScene(
     wallTop: Int = 0xFFEADFCE.toInt(),
     wallBottom: Int = 0xFFCEC0AA.toInt(),
     floorColor: Int = 0xFFDDCBAE.toInt(),
+    room: RoomBox? = null,
 ) {
     val fog = Fog(3.6f, 9.5f, wallBottom)
     frame.clear(wallTop, wallBottom)
 
-    val hw = DemoRoom.W / 2f
-    val hd = DemoRoom.D / 2f
+    if (room != null) {
+        // 你家：地板就是你站的那块地，墙就在网格的边界上。
+        // 天花板只用来看住"别画到天上去"，不额外上色——真天花板什么样，头显里本来就看得见。
+        val y0 = room.minY
+        frame.box(
+            cam,
+            center = V3((room.minX + room.maxX) / 2f, y0 - 0.02f, (room.minZ + room.maxZ) / 2f),
+            size = V3(room.w, 0.04f, room.d),
+            color = floorColor, fog = fog, skipBottom = true,
+        )
+        val wallH = room.h
+        val wallY = y0 + wallH / 2f
+        val cx = (room.minX + room.maxX) / 2f
+        val cz = (room.minZ + room.maxZ) / 2f
+        // 四面墙都画（演示房间只画三面，是因为固定机位永远看不到第四面）
+        frame.box(cam, V3(cx, wallY, room.minZ - 0.03f), V3(room.w, wallH, 0.06f), 0xFFDCCDB8.toInt(), fog)
+        frame.box(cam, V3(cx, wallY, room.maxZ + 0.03f), V3(room.w, wallH, 0.06f), 0xFFD8C9B4.toInt(), fog)
+        frame.box(cam, V3(room.minX - 0.03f, wallY, cz), V3(0.06f, wallH, room.d), 0xFFD2C2AC.toInt(), fog)
+        frame.box(cam, V3(room.maxX + 0.03f, wallY, cz), V3(0.06f, wallH, room.d), 0xFFC7B7A2.toInt(), fog)
+    } else {
+        val hw = DemoRoom.W / 2f
+        val hd = DemoRoom.D / 2f
 
-    // 地面：一块大平板
-    frame.box(
-        cam,
-        center = V3(0f, -0.02f, 0f),
-        size = V3(DemoRoom.W, 0.04f, DemoRoom.D),
-        color = floorColor, fog = fog, skipBottom = true,
-    )
+        // 地面：一块大平板
+        frame.box(
+            cam,
+            center = V3(0f, -0.02f, 0f),
+            size = V3(DemoRoom.W, 0.04f, DemoRoom.D),
+            color = floorColor, fog = fog, skipBottom = true,
+        )
 
-    // 地毯：桌子底下垫一块，房间才像有人收拾过，而不是家具摆样
-    frame.box(
-        cam, V3(-0.34f, 0.002f, -0.50f), V3(2.20f, 0.004f, 1.55f),
-        0xFFA9C9B6.toInt(), fog, skipBottom = true,
-    )
+        // 地毯：桌子底下垫一块，房间才像有人收拾过，而不是家具摆样
+        frame.box(
+            cam, V3(-0.34f, 0.002f, -0.50f), V3(2.20f, 0.004f, 1.55f),
+            0xFFA9C9B6.toInt(), fog, skipBottom = true,
+        )
 
-    // 三面墙 + 天花板，只求围出一个能喘气的方盒子
-    frame.box(
-        cam, V3(0f, DemoRoom.H + 0.03f, 0f), V3(DemoRoom.W, 0.06f, DemoRoom.D),
-        0xFFF2E9DC.toInt(), fog, skipBottom = false,
-    )
-    frame.box(cam, V3(0f, DemoRoom.H / 2f, -hd - 0.03f), V3(DemoRoom.W, DemoRoom.H, 0.06f), 0xFFDCCDB8.toInt(), fog)
-    frame.box(cam, V3(-hw - 0.03f, DemoRoom.H / 2f, 0f), V3(0.06f, DemoRoom.H, DemoRoom.D), 0xFFD2C2AC.toInt(), fog)
-    frame.box(cam, V3(hw + 0.03f, DemoRoom.H / 2f, 0f), V3(0.06f, DemoRoom.H, DemoRoom.D), 0xFFC7B7A2.toInt(), fog)
+        // 三面墙 + 天花板，只求围出一个能喘气的方盒子
+        frame.box(
+            cam, V3(0f, DemoRoom.H + 0.03f, 0f), V3(DemoRoom.W, 0.06f, DemoRoom.D),
+            0xFFF2E9DC.toInt(), fog, skipBottom = false,
+        )
+        frame.box(cam, V3(0f, DemoRoom.H / 2f, -hd - 0.03f), V3(DemoRoom.W, DemoRoom.H, 0.06f), 0xFFDCCDB8.toInt(), fog)
+        frame.box(cam, V3(-hw - 0.03f, DemoRoom.H / 2f, 0f), V3(0.06f, DemoRoom.H, DemoRoom.D), 0xFFD2C2AC.toInt(), fog)
+        frame.box(cam, V3(hw + 0.03f, DemoRoom.H / 2f, 0f), V3(0.06f, DemoRoom.H, DemoRoom.D), 0xFFC7B7A2.toInt(), fog)
+    }
+
+    // 影子铺在地上。真实房间里地面在 y = room.minY，不能还按演示房间的 0 来贴
+    val floorY = room?.minY ?: 0f
 
     // 影子先全部铺一遍（不写深度），物体再压上去
     for (it in items) {
@@ -191,8 +258,8 @@ fun drawScene(
         val rInner = maxOf(it.size.x, it.size.z) * 0.40f
         val cx = it.center.x - 0.03f
         val cz = it.center.z + 0.03f
-        frame.disc(cam, V3(cx, 0.004f, cz), rOuter, if (awake) 0x08000000 else 0x0D000000)
-        frame.disc(cam, V3(cx, 0.005f, cz), rInner, if (awake) 0x0C000000 else 0x16000000)
+        frame.disc(cam, V3(cx, floorY + 0.004f, cz), rOuter, if (awake) 0x08000000 else 0x0D000000)
+        frame.disc(cam, V3(cx, floorY + 0.005f, cz), rInner, if (awake) 0x0C000000 else 0x16000000)
     }
 
     // 正在被叫的那个，地上再打一圈琥珀色聚光：光看物体的边还不够，
@@ -201,7 +268,7 @@ fun drawScene(
         val st = states[it.id] ?: continue
         if (st.phase != ItemPhase.ASKED) continue
         val r = maxOf(maxOf(it.size.x, it.size.z) * 0.62f, 0.42f)
-        frame.ringXZ(cam, V3(it.center.x, 0.006f, it.center.z), r * 0.86f, r, 0x88FFB74D.toInt())
+        frame.ringXZ(cam, V3(it.center.x, floorY + 0.006f, it.center.z), r * 0.86f, r, 0x88FFB74D.toInt())
     }
 
     // 醒着的先画地面暖光，让"亮起来"有地方可落
@@ -210,7 +277,7 @@ fun drawScene(
         if (st.phase != ItemPhase.AWAKE) continue
         val k = (st.awakeFor / 0.8f).coerceAtMost(1f)
         frame.disc(
-            cam, V3(it.center.x, 0.008f, it.center.z),
+            cam, V3(it.center.x, floorY + 0.008f, it.center.z),
             maxOf(it.size.x, it.size.z) * (0.34f + 0.14f * k),
             ((0.10f * k * 255).toInt() shl 24) or 0x00FFC070,
         )

@@ -74,6 +74,8 @@ fun PanelScreen(modifier: Modifier = Modifier) {
 
     // 每一帧都重画：物体的呼吸、被你叫醒后的抽高、灯亮起来，全靠这个循环
     LaunchedEffect(Unit) {
+        // 面板这层不自动开麦：它可能就摆在客厅里给人看进度，突然开始录音会吓人
+        SpeechHub.autoScanShouldListen = false
         while (true) {
             withFrameNanos { t ->
                 val now = Game.seconds(t)
@@ -111,16 +113,22 @@ fun StageScreen(modifier: Modifier = Modifier) {
     DisposableEffect(Unit) {
         onDispose {
             if (!panelOpen) runCatching { navigator.openWindowContainer(PANEL_CONTAINER_ID) }
+            // 退出房间就把麦和位姿关掉：别在人去忙别的事时还开着录音
+            SpeechHub.stopAutoListen()
+            Head.stop()
         }
     }
     LaunchedEffect(Unit) {
         // 进了 Stage 系统才切到 Full Space —— 空间网格这时才有数据，马上开始自动扫
+        Head.start()
+        SpeechHub.autoScanShouldListen = true
         SpeechHub.autoScanRoom()
         while (true) {
             withFrameNanos { t ->
                 val now = Game.seconds(t)
                 Game.tick(now)
-                frame = Scene3D.render(now)
+                // 第一视角：站在你站的地方，朝你看的方向
+                frame = Scene3D.render(now, Head.eye())
             }
         }
     }
@@ -215,6 +223,18 @@ fun StageScreen(modifier: Modifier = Modifier) {
                     )
                 }
             }
+            // 麦克风的状态必须一直摆在眼前：没在听的时候，人喊十遍也没反应，
+            // 还以为是识别坏了
+            Spacer(Modifier.height(12.dp))
+            BasicText(
+                when {
+                    SpeechHub.autoListening && SpeechHub.listening -> "在听——直接喊它的名字"
+                    SpeechHub.autoListening -> "在听（刚说完一句，接着听）"
+                    SpeechHub.error.isNotEmpty() -> SpeechHub.error
+                    else -> "麦克风关着。点面板上的「开麦说」"
+                },
+                style = TextStyle(color = Color(0x99FFE2B4), fontSize = 18.sp),
+            )
         }
     }
 }
@@ -260,8 +280,10 @@ private fun SceneView(result: RenderResult, modifier: Modifier = Modifier, fit: 
         ) { measurables, constraints ->
             val w = constraints.maxWidth
             val h = constraints.maxHeight
-            val cw = Scene3D.width().toFloat()
-            val ch = Scene3D.height().toFloat()
+            // 画布尺寸跟着这一帧走：面板是 760×570，房间那一层是 1280×800，
+            // 写死常量的话，进了房间标签就会整体偏一小块
+            val cw = result.image.width.toFloat()
+            val ch = result.image.height.toFloat()
             // fit = 整幅塞进去（面板）；crop = 铺满再裁（沉浸场景）
             val k = if (fit) minOf(w / cw, h / ch) else maxOf(w / cw, h / ch)
             val ox = (w - cw * k) / 2f
@@ -534,10 +556,24 @@ private fun SayBar(modifier: Modifier = Modifier) {
             }
         }
         Spacer(Modifier.height(8.dp))
-        Btn(
-            if (SpeechHub.listening) "在听…（点一下停）" else "开麦说",
-            modifier = Modifier.fillMaxWidth().height(40.dp),
-        ) { SpeechHub.listenOnce() }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Btn(
+                if (SpeechHub.listening) "在听…（点一下停）" else "开麦说",
+                modifier = Modifier.weight(1f).height(40.dp),
+            ) {
+                if (SpeechHub.listening) SpeechHub.stop() else {
+                    SpeechHub.stopAutoListen()
+                    SpeechHub.listenOnce()
+                }
+            }
+            // 自动收音是房间里的主玩法：一句话说完自动接着听下一句。
+            // 面板里也留一个，方便不戴着头显时先确认麦克风通不通
+            Btn(
+                if (SpeechHub.autoListening) "自动听：开" else "自动听：关",
+                primary = SpeechHub.autoListening,
+                modifier = Modifier.weight(1f).height(40.dp),
+            ) { SpeechHub.toggleAutoListen() }
+        }
     }
 }
 

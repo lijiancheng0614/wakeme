@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.pico.spatial.core.container.getSelfSpaceState
 import com.wakeme.render.DemoRoom
+import com.wakeme.render.RoomBox
 import com.wakeme.render.SceneItem
 import com.wakeme.sem.SemObject
 import com.wakeme.sem.SemanticSegmenter
@@ -37,6 +38,8 @@ data class ScanReport(
     /** 最终进画面的 */
     val used: Int = 0,
     val millis: Long = 0,
+    /** 这次扫到的房间边界（网格顶点的包围盒）。房间那一层拿它画墙和地板 */
+    val room: com.wakeme.render.RoomBox? = null,
 )
 
 /**
@@ -73,6 +76,9 @@ object RoomScan {
         val hist = HashMap<String, Int>()
         var anchorCount = 0
         var triCount = 0
+        // 房间边界不能用包围盒相加算，得把所有顶点拢起来：
+        // 家具的盒子不含墙，只有墙面/地面/天花板的顶点才代表这间屋到底多大
+        val allPoints = mutableListOf<V3>()
         // 分割出来但因为尺寸退化被丢掉的个数：报告里要说出来，否则"少了几样"像是在乱扔
         var skipped = 0
         var segmentedCount = 0
@@ -105,6 +111,7 @@ object RoomScan {
                 // 顶点是锚点局部的，先搬到世界坐标，不然一堆东西会叠在原点
                 val p = a.transform.position
                 val world = verts.map { V3(it.x + p.x, it.y + p.y, it.z + p.z) }
+                allPoints += world
 
                 // 语义标签可能是"一面一个"，也可能整个网格一个
                 val labels = a.semantics.map { it.name }
@@ -153,6 +160,14 @@ object RoomScan {
         }
 
         val items = result.getOrNull().orEmpty()
+        val room = com.wakeme.render.RoomBox.of(allPoints)?.takeIf { it.plausible }
+        if (room != null) {
+            Log.i(
+                TAG,
+                "RoomBox x[${room.minX}..${room.maxX}] y[${room.minY}..${room.maxY}] " +
+                    "z[${room.minZ}..${room.maxZ}] => ${room.w}x${room.d}x${room.h} m",
+            )
+        }
         val report = ScanReport(
             ok = items.isNotEmpty(),
             note = when {
@@ -177,6 +192,7 @@ object RoomScan {
             segmented = segmentedCount,
             used = items.size,
             millis = System.currentTimeMillis() - t0,
+            room = room,
         )
         Log.i(
             TAG,
