@@ -11,6 +11,21 @@
 
 ---
 
+## 下载安装（PICO 头显）
+
+最新版 **0.2.0**（含真机扫描修复）：
+
+- 国内直链（推荐，秒下）：<https://aka.doubaocdn.com/s/USpps0MXpn>
+- GitHub Release 备份：<https://github.com/lijiancheng0614/wakeme/releases/download/v0.2.0/wakeme-0.2.0.apk>
+
+在头显浏览器里打开链接下载后点安装即可。这个包用发布密钥 `CN=Wake Me` 签名，
+若头显里还装着旧版并提示签名冲突，先卸载旧版再装。
+
+装好后打开应用：会自动进入「房间」并开始扫描，顶部显示「正在扫描你家的空间…」，
+面板「扫描体检」里的 `空间` 应为 `FULL_SPACE`。
+
+---
+
 ## 为什么是这件事
 
 他不是单词卡。单词卡在手机上就能做，戴上头显没有意义。
