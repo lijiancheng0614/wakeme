@@ -117,11 +117,14 @@ fun StageScreen(modifier: Modifier = Modifier) {
             // 退出房间就把麦和位姿关掉：别在人去忙别的事时还开着录音
             SpeechHub.stopAutoListen()
             Head.stop()
+            Pad.stop()
         }
     }
     LaunchedEffect(Unit) {
         // 进了 Stage 系统才切到 Full Space —— 空间网格这时才有数据，马上开始自动扫
         Head.start()
+        // 手柄也是"喊一声"的一条路：麦不通的时候，人还能把这一场走完
+        Pad.start()
         SpeechHub.autoScanShouldListen = true
         SpeechHub.autoScanRoom()
         while (true) {
@@ -239,7 +242,7 @@ fun StageScreen(modifier: Modifier = Modifier) {
             BasicText(
                 when {
                     SpeechHub.inputMode == InputMode.VOICE && Game.roll.asked != null ->
-                        "在听——喊一声它的名字"
+                        "在听——喊一声它的名字，或按手柄 A"
                     SpeechHub.inputMode == InputMode.VOICE -> "在听"
                     SpeechHub.autoListening && SpeechHub.listening -> "在听——直接喊它的名字"
                     SpeechHub.autoListening -> "在听（刚说完一句，接着听）"
@@ -471,8 +474,10 @@ private fun Brand() {
 
 @Composable
 private fun Progress() {
-    val total = Game.roll.total
-    val done = Game.roll.awakenedCount
+    // 读的是 Game 上的 Compose 状态，不是 roll 里的普通字段：
+    // 后者改了不会触发重组，进度条会一直停在 0/24
+    val total = Game.totalCount
+    val done = Game.awakened
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(CARD).padding(14.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             BasicText("这间屋子里醒了几个", style = TextStyle(color = DIM, fontSize = 12.sp))

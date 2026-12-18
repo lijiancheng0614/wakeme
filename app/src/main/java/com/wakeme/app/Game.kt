@@ -73,12 +73,31 @@ object Game {
     /** 上一次唤醒之后空着的起点，用来接下一个 */
     private var idleSince = -1f
 
+    /**
+     * 醒了几个 / 一共几个。
+     *
+     * 这两个必须单独出成 Compose 状态：`roll` 是个普通对象，里面改了什么外面看不见。
+     * 面板上的进度条之前直接读 `roll.awakenedCount`，而 `Progress()` 又没有参数、
+     * 会被 Compose 当成可跳过 —— 于是喊醒了一件，右上角还一直停在 0/24。
+     */
+    var awakened by mutableStateOf(0)
+        private set
+
+    var totalCount by mutableStateOf(0)
+        private set
+
+    private fun syncCounts() {
+        awakened = roll.awakenedCount
+        totalCount = roll.total
+    }
+
     /** 版本号，变了就重画一帧 */
     var version by mutableStateOf(0)
 
     init {
         // 一进来就先点最近的那个：不让人面对一屋子问号不知道该干嘛
         roll.askNearest(com.wakeme.sem.V3(1f, 1.6f, 1.9f), 0f)
+        syncCounts()
     }
 
     private fun build(): RollCall {
@@ -95,6 +114,7 @@ object Game {
         roll = build()
         source = from
         note = "认出 ${newItems.size} 样东西。开始叫他们的名字吧。"
+        syncCounts()
         version++
     }
 
@@ -134,6 +154,7 @@ object Game {
         val out = roll.say(text, now)
         note = out.note
         idleSince = if (out.state?.phase == Phase.AWAKE) now else -1f
+        syncCounts()
         version++
     }
 
@@ -155,6 +176,7 @@ object Game {
         val woke = roll.wakeByVoice(now)
         note = woke?.word?.reply ?: note
         idleSince = now
+        syncCounts()
         version++
         android.util.Log.d("WakeMe", "shout peak=$peakDb -> ${cur.word.en} awake")
     }
@@ -176,6 +198,7 @@ object Game {
         roll.skip(now)
         note = "换一个。"
         idleSince = -1f
+        syncCounts()
         version++
     }
 
@@ -184,6 +207,7 @@ object Game {
         note = "重新开始。"
         heard = ""
         idleSince = -1f
+        syncCounts()
         version++
     }
 

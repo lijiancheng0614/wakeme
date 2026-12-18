@@ -12,8 +12,8 @@ android {
         applicationId = "com.wakeme.app"
         minSdk = 35
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.5.0"
+        versionCode = 6
+        versionName = "0.6.0"
         ndk {
             // arm64 给真机，x86_64 给 Mac 上的模拟器（Apple Silicon 也能跑 arm64 镜像，但两个都带上更省事）
             abiFilters.add("arm64-v8a")
