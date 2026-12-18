@@ -51,6 +51,13 @@ class LaunchActivity : SpatialLaunchActivity() {
         Perms.request(this)
     }
 
+    override fun onResume() {
+        super.onResume()
+        // 权限齐了就自动进「房间」Stage：系统切到 Full Space 才会把空间网格给我们。
+        // 放 onResume 而不是 onCreate：首次启动会弹权限框，等用户点完回来这里会再走一次。
+        RoomStage.enterOnce(this)
+    }
+
     override fun onRequestPermissionsResult(
         requestCode: Int,
         permissions: Array<out String>,

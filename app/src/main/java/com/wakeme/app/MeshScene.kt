@@ -1,5 +1,8 @@
 package com.wakeme.app
 
+import android.content.Context
+import android.util.Log
+import com.pico.spatial.core.container.getSelfSpaceState
 import com.wakeme.render.DemoRoom
 import com.wakeme.render.SceneItem
 import com.wakeme.sem.SemObject
@@ -18,6 +21,8 @@ import com.pico.spatial.sense.mesh.MeshTrackingManager
 data class ScanReport(
     val ok: Boolean,
     val note: String,
+    /** 应用当前的空间状态（FULL_SPACE / SHARED_SPACE / UNKNOWN）—— 不是 Full Space 系统就不给网格 */
+    val space: String = "-",
     /** 网格追踪状态名 */
     val tracking: String = "-",
     /** 拿到几个网格锚点 */
@@ -46,15 +51,29 @@ data class ScanReport(
  */
 object RoomScan {
 
-    suspend fun scan(): Pair<Result<List<SceneItem>>, ScanReport> {
+    private const val TAG = "WakeMe"
+
+    /**
+     * @param context 用来读当前空间状态（Shared Space 下系统不给网格，早点说清楚，别对着空数组猜）
+     */
+    suspend fun scan(context: Context? = null): Pair<Result<List<SceneItem>>, ScanReport> {
         val t0 = System.currentTimeMillis()
         val hist = HashMap<String, Int>()
         var anchorCount = 0
         var triCount = 0
         var segmentedCount = 0
         var tracking = "-"
+        var space = "-"
 
-        val result = runCatching {
+        if (context != null) {
+            space = runCatching { context.getSelfSpaceState().name }.getOrDefault("UNKNOWN")
+        }
+
+        // 文档写明空间网格的前置条件：应用的空间状态为 Full Space。
+        // 在 Shared Space（桌面多窗口）里系统不提供网格，loadAllAnchors() 只会安静地返回空数组。
+        val result: Result<List<SceneItem>> = if (space == "SHARED_SPACE") {
+            Result.success(emptyList())
+        } else runCatching {
             tracking = runCatching { MeshTrackingManager.state.name }.getOrDefault("UNKNOWN")
             // 这是个 Kotlin object，不是 Java 单例类，所以直接点名用，不要 .INSTANCE
             MeshTrackingManager.start()
@@ -108,12 +127,14 @@ object RoomScan {
             ok = items.isNotEmpty(),
             note = when {
                 result.isFailure -> "扫描抛错：${result.exceptionOrNull()?.message ?: "未知"}"
-                anchorCount == 0 -> "没有网格锚点。房间还没建完图，或者网格服务没启动。"
+                space == "SHARED_SPACE" -> "当前在共享空间（Shared Space），系统不提供空间网格。要先进入房间。"
+                anchorCount == 0 -> "没有网格锚点。多看看四周让系统建完图再扫，或者网格服务没启动。"
                 triCount == 0 -> "有锚点但没有三角面。"
                 hist.keys.all { it == "UNKNOWN" } -> "有 $triCount 个三角面，但语义全是 UNKNOWN——这版设备没给语义标签。"
                 items.isEmpty() -> "分割出 $segmentedCount 个东西，但没有一个落在词表里。"
                 else -> "认出 ${items.size} 样东西。"
             },
+            space = space,
             tracking = tracking,
             anchors = anchorCount,
             triangles = triCount,
@@ -121,6 +142,12 @@ object RoomScan {
             segmented = segmentedCount,
             used = items.size,
             millis = System.currentTimeMillis() - t0,
+        )
+        Log.i(
+            TAG,
+            "RoomScan space=$space tracking=$tracking anchors=$anchorCount tris=$triCount " +
+                "segmented=$segmentedCount used=${items.size} ms=${report.millis} " +
+                "labels=${report.labelHistogram} note=${report.note}",
         )
         return result to report
     }

@@ -24,7 +24,9 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,12 +39,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 import com.wakeme.game.ObjectState
 
 private val BG = Color(Chrome.BG)
@@ -102,7 +106,17 @@ fun PanelScreen(modifier: Modifier = Modifier) {
 @Composable
 fun StageScreen(modifier: Modifier = Modifier) {
     var frame by remember { mutableStateOf<RenderResult?>(null) }
+    val navigator = LocalSpatialNavigator.current
+    var panelOpen by remember { mutableStateOf(true) }
+    // 退出 Stage（按 Home 等）时，若面板被收起来了，把它放回共享空间里——别让用户出来只剩一片空
+    DisposableEffect(Unit) {
+        onDispose {
+            if (!panelOpen) runCatching { navigator.openWindowContainer(PANEL_CONTAINER_ID) }
+        }
+    }
     LaunchedEffect(Unit) {
+        // 进了 Stage 系统才切到 Full Space —— 空间网格这时才有数据，马上开始自动扫
+        SpeechHub.autoScanRoom()
         val start = System.nanoTime()
         while (true) {
             withFrameNanos { t ->
@@ -114,6 +128,35 @@ fun StageScreen(modifier: Modifier = Modifier) {
     }
     Box(modifier.fillMaxSize().background(Color(0xFF120F0C))) {
         frame?.let { SceneView(it, Modifier.fillMaxSize(), fit = false, big = true) }
+
+        // 顶部：扫描状态 + 面板开关。进了房间才知道系统给不给网格，所以把这一步摆在明面上
+        val rep = Game.report
+        val scanning = Game.scanning
+        Row(
+            Modifier.align(Alignment.TopCenter).padding(top = 34.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (scanning || (rep != null && !rep.ok)) {
+                StagePill(
+                    when {
+                        scanning -> "正在扫描你家的空间… 第 ${SpeechHub.scanAttempt} 次" +
+                            (rep?.let { " · 锚点 ${it.anchors} · 三角面 ${it.triangles}" } ?: "")
+                        rep != null -> "没扫到语义网格：${rep.note} · 点这里重扫"
+                        else -> "正在准备扫描…"
+                    },
+                    onClick = if (scanning) null else ({ SpeechHub.autoScanRoom() }),
+                )
+            }
+            StagePill(if (panelOpen) "收起面板" else "打开面板") {
+                // 面板容器关掉不影响 Stage；开回来能让玩家在房间里看进度和体检报告
+                runCatching {
+                    if (panelOpen) navigator.closeWindowContainer(PANEL_CONTAINER_ID)
+                    else navigator.openWindowContainer(PANEL_CONTAINER_ID)
+                }
+                panelOpen = !panelOpen
+            }
+        }
 
         // 底部的暗角：字压在任何颜色的家具上都读得清
         Box(
@@ -175,6 +218,17 @@ fun StageScreen(modifier: Modifier = Modifier) {
                 }
             }
         }
+    }
+}
+
+/** Stage 顶部的小状态条：可点（重扫/开关面板），也可只显示 */
+@Composable
+private fun StagePill(text: String, onClick: (() -> Unit)? = null) {
+    var base = Modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xB3120F0C))
+        .border(1.dp, Color(0x40FFB74D), RoundedCornerShape(14.dp))
+    if (onClick != null) base = base.clickable { onClick() }
+    Box(base.padding(horizontal = 18.dp, vertical = 9.dp)) {
+        BasicText(text, style = TextStyle(color = Color(0xFFFFE2B4), fontSize = 17.sp))
     }
 }
 
@@ -279,7 +333,8 @@ private fun LabelChip(l: LabelBox, big: Boolean) {
  */
 @Composable
 private fun Sidebar(modifier: Modifier = Modifier) {
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val scope = rememberCoroutineScope()
+    val ctx = LocalContext.current
     val roll = Game.roll
     val asked = roll.asked
 
@@ -310,9 +365,11 @@ private fun Sidebar(modifier: Modifier = Modifier) {
             }
             Spacer(Modifier.height(6.dp))
             BasicText(
-                "场景：${Game.source}${if (Game.scanning) " · 正在扫描房间…" else ""}",
+                "场景：${Game.source}${if (Game.scanning) " · 正在扫描房间…（第 ${SpeechHub.scanAttempt} 次）" else ""}",
                 style = TextStyle(color = MINT, fontSize = 12.sp),
             )
+            Spacer(Modifier.height(3.dp))
+            BasicText("房间：${RoomStage.last}", style = TextStyle(color = DIM, fontSize = 11.sp))
 
             Spacer(Modifier.height(18.dp))
             SayBar(Modifier.fillMaxWidth())
@@ -325,9 +382,11 @@ private fun Sidebar(modifier: Modifier = Modifier) {
             }
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Btn(if (Game.scanning) "扫描中…" else "扫房间", modifier = Modifier.weight(1f)) { SpeechHub.scanRoom(scope) }
+                Btn(if (Game.scanning) "扫描中…" else "扫房间", modifier = Modifier.weight(1f)) { SpeechHub.scanRoom() }
                 Btn(if (SpeechHub.auto) "停演示" else "自动演示", modifier = Modifier.weight(1f)) { SpeechHub.toggleAuto(scope) }
             }
+            Spacer(Modifier.height(8.dp))
+            Btn("进房间（独占空间，会自动扫你家）", modifier = Modifier.fillMaxWidth()) { RoomStage.enter(ctx) }
 
             Game.report?.let { rep -> Spacer(Modifier.height(14.dp)); ScanReport(rep) }
 
@@ -498,7 +557,7 @@ private fun ScanReport(rep: com.wakeme.app.ScanReport) {
         BasicText(rep.note, style = TextStyle(color = INK, fontSize = 12.sp))
         Spacer(Modifier.height(6.dp))
         BasicText(
-            "状态 ${rep.tracking} · 锚点 ${rep.anchors} · 三角面 ${rep.triangles} · 物体 ${rep.segmented} → ${rep.used} · ${rep.millis}ms",
+            "空间 ${rep.space} · 状态 ${rep.tracking} · 锚点 ${rep.anchors} · 三角面 ${rep.triangles} · 物体 ${rep.segmented} → ${rep.used} · ${rep.millis}ms",
             style = TextStyle(color = DIM, fontSize = 11.sp),
         )
         if (rep.labelHistogram.isNotEmpty()) {

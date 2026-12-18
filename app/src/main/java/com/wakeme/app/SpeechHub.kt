@@ -5,6 +5,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -14,6 +18,10 @@ import kotlinx.coroutines.launch
  * 而这些东西写进 Compose 里会变成一堆 remember + LaunchedEffect 互相踩。
  */
 object SpeechHub {
+
+    /** 自动扫描：每 2 秒试一次，最多 30 次（约 60 秒） */
+    private const val AUTO_ATTEMPTS = 30
+    private const val AUTO_INTERVAL_MS = 2000L
 
     private var ctx: Context? = null
     private var android: AndroidSpeechSource? = null
@@ -95,23 +103,50 @@ object SpeechHub {
         }
     }
 
-    /** 扫一遍房间，扫到就换掉场景，扫不到就留着演示房间 */
-    fun scanRoom(scope: CoroutineScope) {
-        if (Game.scanning) return
-        Game.scanning = true
-        scope.launch {
-            val (r, report) = RoomScan.scan()
-            Game.scanning = false
-            Game.report = report
-            r.onSuccess { items ->
-                if (items.isEmpty()) {
-                    Game.replaceRoom(com.wakeme.render.DemoRoom.items(), "没扫到语义网格，先用演示房间")
-                } else {
-                    Game.replaceRoom(items, "你家的房间（语义网格 ${items.size} 件）")
+    /** 扫描进行中：正在试第几次（0 = 没在扫）。顶部的状态条靠它显示进度 */
+    var scanAttempt by mutableStateOf(0)
+        private set
+
+    // 扫描不挂在 Compose 的 rememberCoroutineScope 上：进 Stage 后面板会被系统收起/重组，
+    // 挂在界面上会把正在进行的扫描一起取消
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var scanJob: Job? = null
+
+    /** 面板上的手动按钮：扫一遍，只试一次 */
+    fun scanRoom() = startScan(attempts = 1)
+
+    /**
+     * 进「房间」Stage（Full Space）之后自动调用。
+     * 系统是"边看边建图"的：刚切到 Full Space 那几秒锚点/语义经常还是空的，
+     * 所以每 2 秒重试，最多 60 秒；认出来就停。
+     */
+    fun autoScanRoom() = startScan(attempts = AUTO_ATTEMPTS)
+
+    private fun startScan(attempts: Int) {
+        if (scanJob?.isActive == true) return
+        val c = ctx ?: return
+        scanJob = appScope.launch {
+            Game.scanning = true
+            var ok = false
+            try {
+                for (i in 1..attempts) {
+                    scanAttempt = i
+                    val (r, report) = RoomScan.scan(c)
+                    Game.report = report
+                    val items = r.getOrNull().orEmpty()
+                    if (items.isNotEmpty()) {
+                        Game.replaceRoom(items, "你家的房间（语义网格 ${items.size} 件）")
+                        ok = true
+                        break
+                    }
+                    // 在 Shared Space 里再等也不会变：等系统切到 Full Space 再来
+                    if (report.space == "SHARED_SPACE") break
+                    if (i < attempts) delay(AUTO_INTERVAL_MS)
                 }
-            }.onFailure {
+            } finally {
+                scanAttempt = 0
                 Game.scanning = false
-                Game.replaceRoom(com.wakeme.render.DemoRoom.items(), "扫描失败：${it.message ?: "未知"}")
+                if (!ok) Game.markDemo("演示房间（没扫到你家）")
             }
         }
     }

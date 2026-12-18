@@ -10,6 +10,9 @@ import com.pico.spatial.ui.foundation.dsl.Stage
 
 const val STAGE_ROOM_ID = "room"
 
+/** 主面板容器的 id，和清单里 pico.spatial.windowcontainer.id 的值一致 */
+const val PANEL_CONTAINER_ID = "Default"
+
 /**
  * 两个容器。
  *

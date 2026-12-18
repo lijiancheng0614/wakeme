@@ -74,6 +74,14 @@ object Game {
         version++
     }
 
+    /** 扫不到语义网格时：保留原来的东西（已经认出真房间就别降级），只把来源说明白 */
+    fun markDemo(from: String) {
+        if (source.startsWith("你家的房间")) return
+        source = from
+        note = "没扫到语义网格，先用演示房间。体检报告在面板下面。"
+        version++
+    }
+
     fun tick(t: Float) {
         now = t
         roll.tick(t)
