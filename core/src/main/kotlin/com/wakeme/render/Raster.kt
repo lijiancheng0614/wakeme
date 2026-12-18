@@ -371,6 +371,14 @@ fun Frame.plate(
 }
 
 /**
+ * 一个盒子要能画出来，最薄那一维的半轴至少要有这么长（米）。
+ *
+ * 1.5 毫米：比任何真实零件都薄，又高于浮点误差，
+ * 于是"厚度为 0 的平面物体"会被判成退化，而不是喂给圆角算出一个空区间。
+ */
+private const val MIN_HALF_EXTENT = 0.0015f
+
+/**
  * 圆角盒子（连续曲面）。
  *
  * 早先的版本是把盒子切成薄片、每片缩一点，结果在收窄处每片的顶面露出一条亮边，
@@ -391,10 +399,15 @@ fun Frame.roundBox(
     bands: Int = 6,
     writeDepth: Boolean = true,
 ) {
-    val hx = size.x / 2f
-    val hy = size.y / 2f
-    val hz = size.z / 2f
-    val h = size.y
+    val hx = abs(size.x) / 2f
+    val hy = abs(size.y) / 2f
+    val hz = abs(size.z) / 2f
+    val h = hy * 2f
+    // 真实房间的语义包围盒里，窗、画、门这类贴墙的平面物体有一维厚度是 0。
+    // 半轴为 0 时下面圆角的上界会算成 0 甚至负数，coerceIn 的空区间会直接抛
+    // IllegalArgumentException 把人踢出应用（0.2.0 在真机上就是这么闪退的）。
+    // 这种退化物没有任何体积可画，跳过它，同一物体的其它零件照常出现。
+    if (minOf(hx, hy, hz) < MIN_HALF_EXTENT) return
     val r = round.coerceIn(0.001f, minOf(hx, hz, hy) * 0.98f)
     val rad = Math.toRadians(yawDeg.toDouble()).toFloat()
     val cs = kotlin.math.cos(rad)

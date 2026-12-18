@@ -10,6 +10,7 @@ import com.wakeme.sem.SemanticSegmenter
 import com.wakeme.sem.V3
 import com.wakeme.vocab.Vocabulary
 import com.pico.spatial.sense.mesh.MeshTrackingManager
+import kotlin.math.abs
 
 /**
  * 一次扫描的体检报告。
@@ -54,6 +55,17 @@ object RoomScan {
     private const val TAG = "WakeMe"
 
     /**
+     * 一个"东西"三边里最长的那条小于这个值（米），就当分割碎片丢掉。
+     *
+     * 12 厘米：比最小的能叫出名字的物件（水杯、遥控器）还小一点，
+     * 但足以把网格里的噪点、家具边角料、"某一面墙上的小块"筛掉。
+     */
+    private const val MIN_ITEM_SIZE = 0.12f
+
+    /** 某一维薄到这个值（米）以下就抬上来。2 厘米：窗和画看着仍是薄片，但画得出体积 */
+    private const val MIN_THICKNESS = 0.02f
+
+    /**
      * @param context 用来读当前空间状态（Shared Space 下系统不给网格，早点说清楚，别对着空数组猜）
      */
     suspend fun scan(context: Context? = null): Pair<Result<List<SceneItem>>, ScanReport> {
@@ -61,6 +73,8 @@ object RoomScan {
         val hist = HashMap<String, Int>()
         var anchorCount = 0
         var triCount = 0
+        // 分割出来但因为尺寸退化被丢掉的个数：报告里要说出来，否则"少了几样"像是在乱扔
+        var skipped = 0
         var segmentedCount = 0
         var tracking = "-"
         var space = "-"
@@ -106,13 +120,29 @@ object RoomScan {
                 .take(24)
                 .mapNotNull { o ->
                     val w = Vocabulary.of(o.label) ?: return@mapNotNull null
+                    // 真实房间的语义包围盒里，窗、画、门这类贴墙的东西是"一张面"，
+                    // 某一维会是 0 甚至更小。这种尺寸画不出体块（渲染器的圆角会算出空区间），
+                    // 也太小不像是能叫出名字的家具，直接丢掉。
+                    val sx = abs(o.size.x)
+                    val sy = abs(o.size.y)
+                    val sz = abs(o.size.z)
+                    if (maxOf(sx, sy, sz) < MIN_ITEM_SIZE) {
+                        skipped++
+                        Log.i(TAG, "跳过退化物 label=${o.label} size=($sx,$sy,$sz)")
+                        return@mapNotNull null
+                    }
                     SceneItem(
                         id = next++,
                         label = o.label,
                         en = w.en,
                         zh = w.zh,
                         center = o.center,
-                        size = o.size,
+                        // 三个方向都抬到最小值：薄片也要有厚度，否则它只会是一条线
+                        size = V3(
+                            sx.coerceAtLeast(MIN_THICKNESS),
+                            sy.coerceAtLeast(MIN_THICKNESS),
+                            sz.coerceAtLeast(MIN_THICKNESS),
+                        ),
                         yawDeg = o.yawDeg,
                         color = DemoRoom.colorOf(o.label),
                         behavior = w.behavior,
@@ -131,8 +161,13 @@ object RoomScan {
                 anchorCount == 0 -> "没有网格锚点。多看看四周让系统建完图再扫，或者网格服务没启动。"
                 triCount == 0 -> "有锚点但没有三角面。"
                 hist.keys.all { it == "UNKNOWN" } -> "有 $triCount 个三角面，但语义全是 UNKNOWN——这版设备没给语义标签。"
-                items.isEmpty() -> "分割出 $segmentedCount 个东西，但没有一个落在词表里。"
-                else -> "认出 ${items.size} 样东西。"
+                items.isEmpty() -> if (skipped > 0) {
+                    "分割出 $segmentedCount 个东西，其中 $skipped 个尺寸退化被忽略，其余不在词表里。"
+                } else {
+                    "分割出 $segmentedCount 个东西，但没有一个落在词表里。"
+                }
+                else -> "认出 ${items.size} 样东西" +
+                    if (skipped > 0) "，另有 $skipped 个太小已忽略。" else "。"
             },
             space = space,
             tracking = tracking,

@@ -251,6 +251,18 @@ private val RIM_COLOR = 0xFFFFB74D.toInt()
 private const val RIM_INFLATE = 0.022f
 
 /**
+ * 物体本体任一维的最小值（米）。
+ *
+ * 真实的房间网格里，窗、画、门、墙上的装饰都是"一张面"，语义分割给出的包围盒
+ * 某一维就是 0。零厚度的东西画不出来，还会让渲染器的圆角区间变空、抛异常。
+ * 8 毫米：远看仍是薄片，但已经有了能画出来的体积。
+ */
+private const val MIN_BODY_SIZE = 0.008f
+
+/** 单个零件的最小尺寸（米）。零件尺寸是从包围盒派生出来的，同样可能退化成 0 */
+private const val MIN_PART_SIZE = 0.004f
+
+/**
  * 画一件东西。inflate > 0 时是他的外圈：整体撑大一圈、统一颜色，不参与明暗。
  *
  * 为什么不用包围盒画个框：包围盒对"椅子"这种有洞的东西等于画了个大箱套，
@@ -269,22 +281,29 @@ private fun drawItem(
     val boost = if (halo) 1f else 1f + pose.emissive * 0.25f
     val d = inflate
 
-    val h = it.size.y * pose.scaleY
-    val baseY = if (it.onWall) it.center.y - it.size.y / 2f else it.minY
+    // 真实房间的语义包围盒经常有一维是 0（窗、画、门就是一张面，分割出来的碎块更甚）。
+    // 零厚度的物体撑不出体块，只会退化成一条线；先给它一个看得见的最小厚度，
+    // 再交给渲染器——否则圆角计算里的区间会变空，整个应用被异常带崩。
+    val sx = it.size.x.coerceAtLeast(MIN_BODY_SIZE)
+    val sy = it.size.y.coerceAtLeast(MIN_BODY_SIZE)
+    val sz = it.size.z.coerceAtLeast(MIN_BODY_SIZE)
+
+    val h = sy * pose.scaleY
+    val baseY = if (it.onWall) it.center.y - sy / 2f else it.minY
     val yOff = pose.dy
 
-    val parts = Parts.of(it.label, it.size)
+    val parts = Parts.of(it.label, V3(sx, sy, sz))
     if (parts.isEmpty()) {
         // 没有专门画法的（窗、画、门、空调）：一个盒子
         val y = if (it.onWall) it.center.y + yOff else baseY + h / 2f + yOff
         frame.roundBox(
             cam,
             center = V3(it.center.x + pose.dx, y, it.center.z + pose.dz),
-            size = V3(it.size.x * pose.scaleX + d * 2f, h + d * 2f, it.size.z * pose.scaleZ + d * 2f),
+            size = V3(sx * pose.scaleX + d * 2f, h + d * 2f, sz * pose.scaleZ + d * 2f),
             color = color, fog = fog,
             yawDeg = it.yawDeg + pose.yawDeg,
             shadeBoost = boost,
-            round = minOf(it.size.x, it.size.y, it.size.z) * 0.22f,
+            round = minOf(sx, sy, sz) * 0.22f,
             bands = 5,
             writeDepth = !halo,
         )
@@ -296,10 +315,11 @@ private fun drawItem(
     val sn = kotlin.math.sin(rad)
     for (p in parts) {
         // 零件尺寸跟着姿态缩放：竖直方向乘 scaleY，水平方向乘 scaleX/scaleZ
+        // 末位再兜一道底：零件自己的尺寸也可能是从退化包围盒算出来的 0。
         val pz = V3(
-            p.size.x * pose.scaleX + d * 2f,
-            p.size.y * pose.scaleY + d * 2f,
-            p.size.z * pose.scaleZ + d * 2f,
+            (p.size.x * pose.scaleX + d * 2f).coerceAtLeast(MIN_PART_SIZE),
+            (p.size.y * pose.scaleY + d * 2f).coerceAtLeast(MIN_PART_SIZE),
+            (p.size.z * pose.scaleZ + d * 2f).coerceAtLeast(MIN_PART_SIZE),
         )
         // 零件中心（局部坐标 → 世界坐标，先缩放再旋转）
         val lx = p.cx * pose.scaleX

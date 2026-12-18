@@ -74,10 +74,9 @@ fun PanelScreen(modifier: Modifier = Modifier) {
 
     // 每一帧都重画：物体的呼吸、被你叫醒后的抽高、灯亮起来，全靠这个循环
     LaunchedEffect(Unit) {
-        val start = System.nanoTime()
         while (true) {
             withFrameNanos { t ->
-                val now = (t - start) / 1_000_000_000f
+                val now = Game.seconds(t)
                 Game.tick(now)
                 frame = Scene3D.render(now)
             }
@@ -117,10 +116,9 @@ fun StageScreen(modifier: Modifier = Modifier) {
     LaunchedEffect(Unit) {
         // 进了 Stage 系统才切到 Full Space —— 空间网格这时才有数据，马上开始自动扫
         SpeechHub.autoScanRoom()
-        val start = System.nanoTime()
         while (true) {
             withFrameNanos { t ->
-                val now = (t - start) / 1_000_000_000f
+                val now = Game.seconds(t)
                 Game.tick(now)
                 frame = Scene3D.render(now)
             }

@@ -21,6 +21,12 @@ import com.wakeme.vocab.Vocabulary
  */
 object Game {
 
+    /** 进程统一的时基。两棵 Compose 树各记各的起点，时间就永远对不上，动画会来回跳 */
+    private val epoch = System.nanoTime()
+
+    /** 把 withFrameNanos 给的绝对纳秒换成"应用启动后过了几秒" */
+    fun seconds(tNanos: Long): Float = (tNanos - epoch) / 1_000_000_000f
+
     /** 房间里的东西。识别成功就是真网格，识别不到就是演示房间 */
     var items by mutableStateOf(DemoRoom.items())
         private set
@@ -83,6 +89,10 @@ object Game {
     }
 
     fun tick(t: Float) {
+        // 面板和房间是两棵 Compose 树，各自跑自己的 withFrameNanos，时间基准并不一样。
+        // 以前谁后到就用谁的时间，进了房间之后两棵树同时在跑，时间一进一退，
+        // 动画跟着抖。这里定死一个方向：只许往前走。
+        if (t <= now) return
         now = t
         roll.tick(t)
         version++
