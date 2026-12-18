@@ -1,15 +1,30 @@
 package com.wakeme.app
 
 import android.content.Context
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** 这一台机器上，声音是怎么进来的 */
+enum class InputMode {
+    /** 还没试过 */
+    PROBING,
+    /** 系统语音识别可用：听得懂词，能判对错 */
+    ASR,
+    /** 系统识别起不来：自己开麦，听到你开口就算叫它 */
+    VOICE,
+    /** 麦克风都没开 */
+    OFF,
+}
 
 /**
  * 语音和扫描这两件事，都只有"一个当前实现"。
@@ -19,15 +34,25 @@ import kotlinx.coroutines.launch
  */
 object SpeechHub {
 
+    private const val TAG = "WakeMe"
+
     /** 自动扫描：每 2 秒试一次，最多 30 次（约 60 秒） */
     private const val AUTO_ATTEMPTS = 30
     private const val AUTO_INTERVAL_MS = 2000L
 
     private var ctx: Context? = null
     private var android: AndroidSpeechSource? = null
+    private var mic: MicSource? = null
 
     var sourceName by mutableStateOf("未初始化")
         private set
+
+    /** 现在声音是怎么进来的。真机上是 VOICE —— 那台机器的系统 ASR 没有模型 */
+    var inputMode by mutableStateOf(InputMode.PROBING)
+        private set
+
+    /** 麦克风电平 0..1，界面画成一条跳动的横条 */
+    val micLevel: Float get() = mic?.level ?: 0f
 
     /** 正在收音 */
     var listening by mutableStateOf(false)
@@ -41,11 +66,46 @@ object SpeechHub {
         ctx = context.applicationContext
         val a = AndroidSpeechSource(context.applicationContext)
         android = a
-        sourceName = if (a.available) "系统语音识别（en-US）" else "没有语音识别服务，用打字"
+        val m = MicSource(context.applicationContext)
+        m.onSpeech = { u ->
+            // 麦克风线程回调，切回主线程再动 UI 状态
+            appScope.launch {
+                Log.i(TAG, "Voice heard ${"%.2f".format(u.seconds)}s -> 唤醒正在被叫的那个")
+                Game.shout(u.peakDb)
+            }
+        }
+        m.onFail = { msg -> appScope.launch { error = msg; inputMode = InputMode.OFF } }
+        mic = m
+        sourceName = if (a.available) "系统语音识别（en-US）" else "没有语音识别服务，改成自己听声音"
     }
 
     /**
-     * 开一次麦。
+     * 这台机器到底能不能用系统语音识别。
+     *
+     * 不能靠 `SpeechRecognizer.isRecognitionAvailable` —— 它只看有没有绑上服务，
+     * PICO 上是绑上了（QualcommSpeechService），可那个服务里没有模型，
+     * 一 startListening 就在服务端 initSession 抛 INVALID。所以要真发一次请求，
+     * 看它回 onReadyForSpeech 还是 onError。
+     */
+    private suspend fun probeAsr(): Boolean {
+        val a = android ?: return false
+        if (!a.available) return false
+        val done = CompletableDeferred<Boolean>()
+        a.onReady = { if (!done.isCompleted) done.complete(true) }
+        a.start(
+            onPartial = { if (!done.isCompleted) done.complete(true) },
+            onFinal = { if (!done.isCompleted) done.complete(true) },
+            onError = { if (!done.isCompleted) done.complete(false) },
+        )
+        val ok = withTimeoutOrNull(2500) { done.await() } ?: false
+        a.onReady = null
+        a.stop()
+        Log.i(TAG, "Speech probe -> ${if (ok) "系统识别可用" else "系统识别不可用，改自己听"}")
+        return ok
+    }
+
+    /**
+     * 开一次麦（系统识别）。
      * 只收一句：说完就关 —— 常开麦克风在头显上很耗电，而且会一直听到你在跟别人说话。
      */
     fun listenOnce() {
@@ -88,24 +148,66 @@ object SpeechHub {
         private set
 
     private var listenJob: Job? = null
+    private var inputJob: Job? = null
     private var fails = 0
 
     fun startAutoListen() {
         if (autoListening) return
         autoListening = true
         fails = 0
-        if (!listening) listenOnce()
+        ensureInput()
     }
 
     fun stopAutoListen() {
         autoListening = false
         listenJob?.cancel()
         listenJob = null
+        inputJob?.cancel()
+        inputJob = null
+        mic?.stop()
         stop()
     }
 
     fun toggleAutoListen() {
         if (autoListening) stopAutoListen() else startAutoListen()
+    }
+
+    /**
+     * 保证"现在有人在听"。
+     * 第一次进来要先探一次系统识别：能起来就走词匹配，起不来就直接吃麦克风电平。
+     * 这个选择在整场里只做一次，之后不再反复试 —— 每次失败都要花两秒，
+     * 玩家喊三遍没反应就走了。
+     */
+    private fun ensureInput() {
+        if (!autoListening) return
+        if (inputMode == InputMode.VOICE) {
+            mic?.start()
+            listening = true
+            return
+        }
+        if (inputMode == InputMode.ASR) {
+            if (!listening) listenOnce()
+            return
+        }
+        if (inputJob?.isActive == true) return
+        inputJob = appScope.launch {
+            val ok = probeAsr()
+            if (!autoListening) return@launch
+            if (ok) {
+                inputMode = InputMode.ASR
+                sourceName = "系统语音识别（en-US）"
+                listenOnce()
+            } else {
+                inputMode = InputMode.VOICE
+                sourceName = "自己听声音（这台机器没有可用的语音识别）"
+                error = ""
+                // 系统识别器刚失败，麦克风还在它手里，等一下再抢
+                delay(500)
+                mic?.start()
+                listening = true
+                Log.i(TAG, "输入切到 VOICE，麦克风已开")
+            }
+        }
     }
 
     /** 一句结束到下一句之间留一点空，否则系统识别器会被连着创建销毁、直接报错 */

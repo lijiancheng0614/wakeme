@@ -64,6 +64,15 @@ object Game {
     var now by mutableStateOf(0f)
         private set
 
+    /**
+     * 你现在站在哪。房间那一层每帧把它刷进来，
+     * 于是"叫最近的那个"才是真的叫离你最近的，而不是叫离演示房间门口最近的。
+     */
+    var eyePos by mutableStateOf(com.wakeme.sem.V3(1f, 1.6f, 1.9f))
+
+    /** 上一次唤醒之后空着的起点，用来接下一个 */
+    private var idleSince = -1f
+
     /** 版本号，变了就重画一帧 */
     var version by mutableStateOf(0)
 
@@ -104,6 +113,19 @@ object Game {
         if (t <= now) return
         now = t
         roll.tick(t)
+
+        // 一件醒了之后自动把下一件点亮：房间那一层没有按钮，
+        // 停下等人回面板点"叫最近的"，那口节奏就断了
+        if (roll.asked == null && !roll.finished) {
+            if (idleSince < 0f) {
+                idleSince = t
+            } else if (t - idleSince >= 2.2f) {
+                roll.askNearest(eyePos, t)
+                idleSince = -1f
+            }
+        } else {
+            idleSince = -1f
+        }
         version++
     }
 
@@ -111,23 +133,49 @@ object Game {
         heard = text
         val out = roll.say(text, now)
         note = out.note
+        idleSince = if (out.state?.phase == Phase.AWAKE) now else -1f
         version++
+    }
+
+    /**
+     * 只听见了一声。
+     *
+     * 这台机器没有可用的语音识别（Qualcomm 那套没带模型），所以"喊名字"落到
+     * 声音本身：你对着它喊，它应你。界面上的词卡照旧显示该怎么叫，
+     * 只是判分不再假装听得懂拼写。
+     */
+    fun shout(peakDb: Float) {
+        val cur = roll.asked
+        if (cur == null) {
+            note = if (roll.finished) "整间屋子都醒了。" else "正好，说吧。"
+            version++
+            return
+        }
+        heard = "（一声）"
+        val woke = roll.wakeByVoice(now)
+        note = woke?.word?.reply ?: note
+        idleSince = now
+        version++
+        android.util.Log.d("WakeMe", "shout peak=$peakDb -> ${cur.word.en} awake")
     }
 
     fun askNearest(fromX: Float, fromY: Float, fromZ: Float) {
         val s = roll.askNearest(com.wakeme.sem.V3(fromX, fromY, fromZ), now)
         if (s != null) note = "在等你说出他的名字。"
+        idleSince = -1f
         version++
     }
 
     fun ask(id: Int) {
         roll.ask(id, now)
+        idleSince = -1f
         version++
     }
 
     fun skip() {
         roll.skip(now)
         note = "换一个。"
+        idleSince = -1f
         version++
     }
 
@@ -135,6 +183,7 @@ object Game {
         roll = build()
         note = "重新开始。"
         heard = ""
+        idleSince = -1f
         version++
     }
 

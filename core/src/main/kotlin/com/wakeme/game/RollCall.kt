@@ -145,6 +145,19 @@ class RollCall(
         }
     }
 
+    /**
+     * 只听见了一声，没听清词。
+     *
+     * 这是没有可用 ASR 的设备上的主路径：你对着它喊，它应你。
+     * 判定不看内容，所以刻意不给"差一点"这种反馈 —— 不能假装自己听懂了拼写。
+     */
+    fun wakeByVoice(timeSec: Float): ObjectState? {
+        val cur = asked ?: return null
+        val woke = cur.copy(phase = Phase.AWAKE, wokeAt = timeSec, attempts = cur.attempts + 1)
+        states[cur.obj.id] = woke
+        return woke
+    }
+
     /** 每帧推进：沉默越久，提示越具体 —— 但永远不直接把答案怼到脸上 */
     fun tick(timeSec: Float) {
         val cur = asked ?: return

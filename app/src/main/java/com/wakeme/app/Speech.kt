@@ -41,6 +41,9 @@ class AndroidSpeechSource(private val context: Context) : SpeechSource {
 
     private var recognizer: SpeechRecognizer? = null
 
+    /** 服务端真的起来了才回调它。用来判断这台机器的 ASR 到底能不能用 */
+    var onReady: (() -> Unit)? = null
+
     override fun start(onPartial: (String) -> Unit, onFinal: (String) -> Unit, onError: (String) -> Unit) {
         stop()
         val r = runCatching { SpeechRecognizer.createSpeechRecognizer(context) }.getOrNull()
@@ -50,7 +53,9 @@ class AndroidSpeechSource(private val context: Context) : SpeechSource {
         }
         recognizer = r
         r.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) {}
+            override fun onReadyForSpeech(params: Bundle?) {
+                onReady?.invoke()
+            }
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(rmsdB: Float) {}
             override fun onBufferReceived(buffer: ByteArray?) {}

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -128,7 +129,10 @@ fun StageScreen(modifier: Modifier = Modifier) {
                 val now = Game.seconds(t)
                 Game.tick(now)
                 // 第一视角：站在你站的地方，朝你看的方向
-                frame = Scene3D.render(now, Head.eye())
+                val eye = Head.eye()
+                // "叫最近的那个"要真的按你站的位置算，别按演示房间的门口算
+                eye?.let { Game.eyePos = it.pos }
+                frame = Scene3D.render(now, eye)
             }
         }
     }
@@ -226,8 +230,17 @@ fun StageScreen(modifier: Modifier = Modifier) {
             // 麦克风的状态必须一直摆在眼前：没在听的时候，人喊十遍也没反应，
             // 还以为是识别坏了
             Spacer(Modifier.height(12.dp))
+            // 自己听声音的时候，电平条是唯一能证明"麦克风真收到东西"的东西：
+            // 你喊它不亮，一眼就能看出是没听见还是听见了没反应
+            if (SpeechHub.inputMode == InputMode.VOICE) {
+                LevelBar(SpeechHub.micLevel)
+                Spacer(Modifier.height(8.dp))
+            }
             BasicText(
                 when {
+                    SpeechHub.inputMode == InputMode.VOICE && Game.roll.asked != null ->
+                        "在听——喊一声它的名字"
+                    SpeechHub.inputMode == InputMode.VOICE -> "在听"
                     SpeechHub.autoListening && SpeechHub.listening -> "在听——直接喊它的名字"
                     SpeechHub.autoListening -> "在听（刚说完一句，接着听）"
                     SpeechHub.error.isNotEmpty() -> SpeechHub.error
@@ -236,6 +249,20 @@ fun StageScreen(modifier: Modifier = Modifier) {
                 style = TextStyle(color = Color(0x99FFE2B4), fontSize = 18.sp),
             )
         }
+    }
+}
+
+/** 麦克风电平：一条会跳的横条 */
+@Composable
+private fun LevelBar(level: Float, modifier: Modifier = Modifier) {
+    Box(
+        modifier.width(240.dp).height(6.dp).clip(RoundedCornerShape(3.dp))
+            .background(Color(0x33FFFFFF)),
+    ) {
+        Box(
+            Modifier.fillMaxHeight().fillMaxWidth(level.coerceIn(0.01f, 1f))
+                .background(Brush.horizontalGradient(listOf(Color(0xFFFFD9A6), Color(0xFFFF9D4D)))),
+        )
     }
 }
 
@@ -524,7 +551,10 @@ private fun NowCard(asked: ObjectState?) {
 private fun SayBar(modifier: Modifier = Modifier) {
     var typed by remember { mutableStateOf("") }
     Column(modifier) {
-        BasicText("说出来，或者打进去", style = TextStyle(color = DIM, fontSize = 12.sp))
+        BasicText(
+            "说出来，或者打进去 · ${SpeechHub.sourceName}",
+            style = TextStyle(color = DIM, fontSize = 12.sp),
+        )
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -558,12 +588,18 @@ private fun SayBar(modifier: Modifier = Modifier) {
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Btn(
-                if (SpeechHub.listening) "在听…（点一下停）" else "开麦说",
+                when {
+                    SpeechHub.inputMode == InputMode.VOICE && SpeechHub.listening -> "麦克风：开"
+                    SpeechHub.inputMode == InputMode.VOICE -> "开麦克风"
+                    SpeechHub.listening -> "在听…（点一下停）"
+                    else -> "开麦说"
+                },
                 modifier = Modifier.weight(1f).height(40.dp),
             ) {
-                if (SpeechHub.listening) SpeechHub.stop() else {
+                if (SpeechHub.listening) SpeechHub.stopAutoListen() else {
                     SpeechHub.stopAutoListen()
-                    SpeechHub.listenOnce()
+                    if (SpeechHub.inputMode == InputMode.VOICE) SpeechHub.startAutoListen()
+                    else SpeechHub.listenOnce()
                 }
             }
             // 自动收音是房间里的主玩法：一句话说完自动接着听下一句。
